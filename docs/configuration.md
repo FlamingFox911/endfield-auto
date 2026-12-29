@@ -102,12 +102,14 @@ If commands do not respond, start the bot, enable polling, and check the chat al
 | `CODE_WATCH_MODE` | `active` | `active` polls sources; `passive` serves stored data only. |
 | `CODE_WATCH_CRON` | `*/45 * * * *` | Scan schedule, subject to source throttling. |
 | `CODE_WATCH_STARTUP_SCAN` | `true` | Scan at startup in active mode. |
-| `CODE_WATCH_SOURCES` | `game8,destructoid,pocket_tactics` | Comma-separated source IDs. |
+| `CODE_WATCH_SOURCES` | `game8,pocket_tactics` | Comma-separated source IDs. |
 | `CODE_WATCH_HTTP_TIMEOUT_MS` | `10000` | Request timeout; minimum `1000`. |
 | `CODE_WATCH_LEASE_SECONDS` | `120` | Polling lease duration; minimum `30`. |
 | `CODE_WATCH_MAX_REQUESTS_PER_HOUR` | `12` | Per-source request budget; minimum `1`. |
 
-Source IDs refer to the curated Endfield code pages on Game8, Destructoid, and Pocket Tactics. Polling uses source intervals, conditional requests, and backoff. Notifications are deduplicated and require an official/curated source or confirmation across sources.
+Code watch polls Game8 and Pocket Tactics by default. Destructoid may return HTTP 403 to automated requests. To opt in, add `destructoid` to `CODE_WATCH_SOURCES`. If your existing `.env` lists Destructoid, remove it or delete the setting to use the defaults.
+
+Polling uses source intervals, conditional requests, and backoff. Notifications are deduplicated and require an official/curated source or confirmation across sources.
 
 Run one active instance when sharing data across instances; keep others passive. If scans are idle, check mode, lease ownership, and throttling in the detail log. If no updates appear, check source connectivity and configured source IDs.
 

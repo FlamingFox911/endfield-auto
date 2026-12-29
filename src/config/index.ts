@@ -4,7 +4,7 @@ import { z } from 'zod'
 
 dotenv.config()
 
-const DEFAULT_CODE_WATCH_SOURCES = 'game8,destructoid,pocket_tactics'
+const DEFAULT_CODE_WATCH_SOURCES = 'game8,pocket_tactics'
 
 const optionalString = z.preprocess((value) => {
   if (typeof value === 'string' && value.trim().length === 0) return undefined
