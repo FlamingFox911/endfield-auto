@@ -1,4 +1,5 @@
 import os from 'node:os'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { NotificationPayload, Notifier } from '../notifications/types.js'
 import { logger } from '../../utils/logger.js'
 import { CodeStore } from './store.js'
@@ -10,6 +11,7 @@ import type {
   CodeWatchRunReason,
   CodeWatchRunSummary,
   CodeWatchState,
+  ListedCode,
   TrackedCode,
   TrackedCodeSource,
 } from './types.js'
@@ -18,6 +20,7 @@ const HOUR_MS = 60 * 60 * 1000
 const DEFAULT_LIST_LIMIT = 10
 const MAX_BACKOFF_MS = 60 * 60 * 1000
 const INVALID_CODE_TOKENS = new Set([
+  'ATTENTION',
   'RELATED',
   'IN-GAME',
   'INGAME',
@@ -38,6 +41,7 @@ export interface CodeWatchServiceOptions {
   timeoutMs: number
   leaseSeconds: number
   maxRequestsPerHour: number
+  staleHours?: number
   sources: CodeSourceAdapter[]
   store: CodeStore
   state: CodeWatchState
@@ -62,27 +66,20 @@ function safeDateMs(value: string | undefined): number | null {
 }
 
 function mergeSource(existing: TrackedCodeSource | undefined, candidate: CodeCandidate, nowIso: string): TrackedCodeSource {
-  if (!existing) {
-    return {
-      sourceId: candidate.sourceId,
-      sourceName: candidate.sourceName,
-      sourceUrl: candidate.sourceUrl,
-      sourceTier: candidate.sourceTier,
-      firstSeenAt: nowIso,
-      lastSeenAt: nowIso,
-      publishedAt: candidate.publishedAt,
-      referenceUrl: candidate.referenceUrl,
-    }
-  }
-
   return {
-    ...existing,
+    sourceId: candidate.sourceId,
     sourceName: candidate.sourceName,
     sourceUrl: candidate.sourceUrl,
     sourceTier: candidate.sourceTier,
+    firstSeenAt: existing?.firstSeenAt ?? nowIso,
     lastSeenAt: nowIso,
-    publishedAt: candidate.publishedAt ?? existing.publishedAt,
-    referenceUrl: candidate.referenceUrl ?? existing.referenceUrl,
+    publishedAt: candidate.publishedAt ?? existing?.publishedAt,
+    referenceUrl: candidate.referenceUrl ?? existing?.referenceUrl,
+    listed: true,
+    expiresAt: candidate.expiresAt,
+    expiresOn: candidate.expiresOn,
+    expiryNote: candidate.expiryNote,
+    rewards: candidate.rewards,
   }
 }
 
@@ -91,17 +88,9 @@ function getBackoffMs(failureCount: number): number {
   return Math.min(MAX_BACKOFF_MS, (2 ** exponent) * 5 * 60 * 1000)
 }
 
-function isNotifiable(code: TrackedCode): boolean {
-  const hasOfficial = code.sources.some(source => source.sourceTier === 'official')
-  if (hasOfficial) return true
-  const hasCurated = code.sources.some(source => source.sourceTier === 'curated')
-  if (hasCurated) return true
-  return code.sources.length >= 2
-}
-
 function byMostRecentDesc(left: TrackedCode, right: TrackedCode): number {
-  const leftTime = new Date(left.lastSeenAt).getTime()
-  const rightTime = new Date(right.lastSeenAt).getTime()
+  const leftTime = new Date(left.firstSeenAt).getTime()
+  const rightTime = new Date(right.firstSeenAt).getTime()
   if (rightTime !== leftTime) return rightTime - leftTime
   return left.code.localeCompare(right.code)
 }
@@ -112,6 +101,7 @@ export class CodeWatchService {
   private readonly timeoutMs: number
   private readonly leaseMs: number
   private readonly maxRequestsPerHour: number
+  private readonly staleMs: number
   private readonly sources: CodeSourceAdapter[]
   private readonly store: CodeStore
   private readonly notifier?: Notifier
@@ -127,6 +117,7 @@ export class CodeWatchService {
     this.timeoutMs = options.timeoutMs
     this.leaseMs = Math.max(30_000, options.leaseSeconds * 1000)
     this.maxRequestsPerHour = Math.max(1, options.maxRequestsPerHour)
+    this.staleMs = (options.staleHours ?? 72) * HOUR_MS
     this.sources = options.sources
     this.store = options.store
     this.state = options.state
@@ -134,19 +125,46 @@ export class CodeWatchService {
     this.buildDiscoveryPayload = options.buildDiscoveryPayload
     this.leaseHolder = `${os.hostname()}-${process.pid}`
     this.pendingSave = this.pruneInvalidCodes()
+    if (this.state.version < 2) {
+      // Old validators describe pages parsed before active and archived rows were separated.
+      for (const state of Object.values(this.state.sourceState)) {
+        delete state.lastContentHash
+        delete state.lastEtag
+        delete state.lastModified
+      }
+      this.state.version = 2
+      this.pendingSave = true
+    }
   }
 
   isEnabled(): boolean {
     return this.enabled
   }
 
-  listLatest(limit = DEFAULT_LIST_LIMIT, notifiedOnly = false, sourceId?: string): TrackedCode[] {
+  private status(code: TrackedCode, now: number): ListedCode['status'] {
+    const archive = Object.values(this.state.sourceState).some(state => state.expiredCodes?.includes(code.code))
+    // Wait until a date-only deadline has passed on both global servers.
+    const lastServerDate = new Date(now - 5 * HOUR_MS).toISOString().slice(0, 10)
+    if (archive || code.sources.some(s =>
+      (safeDateMs(s.expiresAt) ?? Infinity) <= now || (s.expiresOn && s.expiresOn < lastServerDate),
+    )) return 'Expired'
+    const current = code.sources.filter(s => {
+      const checked = safeDateMs(this.state.sourceState[s.sourceId]?.lastSuccessAt)
+      return s.listed && checked && now - checked < this.staleMs && this.sources.some(source => source.id === s.sourceId)
+    })
+    return current.length >= 2 || current.some(s => s.sourceTier !== 'community') ? 'Active' : 'Unverified'
+  }
+
+  listLatest(limit = DEFAULT_LIST_LIMIT, notifiedOnly = false, sourceId?: string): ListedCode[] {
     const normalizedSourceId = sourceId?.trim()
+    const now = Date.now()
+    const order = { Active: 0, Unverified: 1, Expired: 2 }
     const allCodes = Object.values(this.state.codes)
       .filter(code => isTrackableCode(code.code))
       .filter(code => !notifiedOnly || Boolean(code.firstNotifiedAt))
       .filter(code => !normalizedSourceId || code.sources.some(source => source.sourceId === normalizedSourceId))
-      .sort(byMostRecentDesc)
+      .map(code => ({ ...code, status: this.status(code, now) }))
+      .sort((a, b) => order[a.status] - order[b.status] || byMostRecentDesc(a, b))
     return allCodes.slice(0, Math.max(1, limit))
   }
 
@@ -204,9 +222,12 @@ export class CodeWatchService {
       }
 
       for (const source of this.sources) {
+        const state = this.ensureSourceState(source.id)
+        // Small cron jitter must not turn a 15-minute interval into a 30-minute one.
+        const wait = (safeDateMs(state.lastCheckedAt) ?? 0) + source.minIntervalMs - Date.now()
+        if (reason === 'scheduled' && wait > 0 && wait <= 5000) await delay(wait + 1)
         const now = new Date()
         const nowIso = now.toISOString()
-        const state = this.ensureSourceState(source.id)
 
         const skipReason = this.getSkipReason(source, state, now.getTime())
         if (skipReason) {
@@ -226,11 +247,20 @@ export class CodeWatchService {
           state.failureCount = 0
           state.backoffUntil = undefined
           state.lastSuccessAt = nowIso
-          if (result.etag) state.lastEtag = result.etag
-          if (result.lastModified) state.lastModified = result.lastModified
+          state.lastEtag = result.etag
+          state.lastModified = result.lastModified
           if (result.contentHash) state.lastContentHash = result.contentHash
 
-          if (!result.notModified && result.candidates.length > 0) {
+          if (!result.notModified) {
+            // An archive dropping an old entry is not evidence that it was reissued.
+            const expired = new Set(state.expiredCodes)
+            for (const item of result.candidates) expired.delete(item.code)
+            for (const code of result.expiredCodes ?? []) expired.add(code)
+            state.expiredCodes = [...expired]
+            for (const tracked of Object.values(this.state.codes)) {
+              const previous = tracked.sources.find(s => s.sourceId === source.id)
+              if (previous) previous.listed = false
+            }
             const merged = this.mergeCandidates(result.candidates, nowIso)
             for (const code of merged.touched) {
               touchedByCode.set(code.code, code)
@@ -261,14 +291,16 @@ export class CodeWatchService {
       const nowIso = new Date().toISOString()
       for (const code of touchedByCode.values()) {
         if (code.firstNotifiedAt) continue
-        if (!isNotifiable(code)) continue
+        if (this.status(code, Date.now()) !== 'Active') continue
         code.firstNotifiedAt = nowIso
         code.lastNotifiedAt = nowIso
         baseSummary.notifiedCodes.push(code)
         changed = true
       }
 
-      baseSummary.newCodes = Array.from(newByCode.values()).sort(byMostRecentDesc)
+      baseSummary.newCodes = Array.from(newByCode.values())
+        .filter(code => this.status(code, Date.now()) !== 'Expired')
+        .sort(byMostRecentDesc)
       if (changed || this.pendingSave) {
         await this.store.save(this.state)
         this.pendingSave = false

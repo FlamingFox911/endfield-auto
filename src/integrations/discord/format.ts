@@ -2,7 +2,7 @@ import { EmbedBuilder } from 'discord.js'
 import type { APIEmbed } from 'discord.js'
 import type { AttendanceReward, AttendanceStatus, RunResult } from '../../types/index.js'
 import type { RunReason } from '../../core/attendance/types.js'
-import type { CodeWatchRunReason, CodeWatchRunSummary, TrackedCode } from '../../core/codes/types.js'
+import type { CodeWatchRunReason, CodeWatchRunSummary, ListedCode, TrackedCode } from '../../core/codes/types.js'
 
 const COLOR_SUCCESS = 0xf59f00
 const COLOR_WARN = 0xf08c00
@@ -70,6 +70,19 @@ function formatCodeSources(code: TrackedCode): string {
   const unique = Array.from(new Set(code.sources.map(source => formatSourceName(source.sourceName))))
   if (unique.length === 0) return 'Unknown'
   return unique.join(', ')
+}
+
+function codeDeadline(code: TrackedCode): string | undefined {
+  const deadline = code.sources.map(s => s.expiresAt).filter((v): v is string => !!v).sort()[0]
+  if (deadline) return `Ends ${asDiscordTime(deadline)}`
+  const date = code.sources.find(s => s.listed && s.expiresOn)?.expiresOn
+  if (date) return `Expires ${date}`
+  return code.sources.find(s => s.listed && s.expiryNote)?.expiryNote
+}
+
+function discoveryDetails(code: TrackedCode): string {
+  const rewards = code.sources.find(s => s.listed && s.rewards)?.rewards
+  return [rewards, codeDeadline(code)].filter(Boolean).join('\n')
 }
 
 export function formatRewardsList(rewards: AttendanceReward[] | undefined): string {
@@ -189,7 +202,8 @@ export function buildCodeDiscoveryEmbed(
   total: number,
   timestamp = new Date(),
 ): APIEmbed {
-  const primary = code.sources[0]
+  const primary = code.sources.find(s => s.listed && s.referenceUrl?.startsWith('https://endfield.gryphline.com/'))
+    ?? code.sources[0]
   const sourceLink = primary?.referenceUrl ?? primary?.sourceUrl
   const footer = `Endfield Code Watch (${index}/${total}) - ${formatCodeWatchReason(reason)}`
 
@@ -207,6 +221,8 @@ export function buildCodeDiscoveryEmbed(
     .setFooter({ text: footer })
     .setTimestamp(timestamp)
 
+  const details = discoveryDetails(code)
+  if (details) embed.setDescription(details)
   if (sourceLink) {
     embed.setURL(sourceLink)
   }
@@ -215,7 +231,7 @@ export function buildCodeDiscoveryEmbed(
 }
 
 function buildCodeListValue(codes: TrackedCode[]): string {
-  const lines = codes.map((code) => `\`${code.code}\` - ${codeConfidence(code)}`)
+  const lines = codes.map(code => [`\`${code.code}\` - ${codeConfidence(code)}`, discoveryDetails(code)].filter(Boolean).join('\n'))
   const maxLength = 1024
   if (lines.join('\n').length <= maxLength) {
     return lines.join('\n')
@@ -266,7 +282,7 @@ export function buildCodeDiscoveryBatchEmbed(
 }
 
 export function buildCodesListEmbed(
-  codes: TrackedCode[],
+  codes: ListedCode[],
   options?: { sourceName?: string },
   timestamp = new Date(),
 ): APIEmbed {
@@ -289,8 +305,8 @@ export function buildCodesListEmbed(
   }
 
   const lines = codes.map((code) => {
-    const seen = asDiscordTime(code.firstSeenAt)
-    return `\`${code.code}\` - ${codeConfidence(code)} - seen ${seen}`
+    const deadline = code.status === 'Active' ? codeDeadline(code) : undefined
+    return [`\`${code.code}\``, code.status, deadline].filter(Boolean).join(' · ')
   })
 
   embed

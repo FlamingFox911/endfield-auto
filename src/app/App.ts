@@ -228,6 +228,7 @@ export class App {
         timeoutMs: config.CODE_WATCH_HTTP_TIMEOUT_MS,
         leaseSeconds: config.CODE_WATCH_LEASE_SECONDS,
         maxRequestsPerHour: config.CODE_WATCH_MAX_REQUESTS_PER_HOUR,
+        staleHours: config.CODE_WATCH_STALE_HOURS,
         sources: resolvedCodeSources.sources,
         store: codeStore,
         state: codeState,

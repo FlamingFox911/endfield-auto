@@ -4,7 +4,7 @@ import { z } from 'zod'
 
 dotenv.config()
 
-const DEFAULT_CODE_WATCH_SOURCES = 'game8,pocket_tactics'
+const DEFAULT_CODE_WATCH_SOURCES = 'gachafeed,endfield_tools,game8,pocket_tactics'
 
 const optionalString = z.preprocess((value) => {
   if (typeof value === 'string' && value.trim().length === 0) return undefined
@@ -54,12 +54,13 @@ const envSchema = z.object({
   ENDFIELD_AUTH_TIMEOUT_MS: integerSchema(15000, 1000),
   CODE_WATCH_ENABLED: boolSchema(false),
   CODE_WATCH_MODE: z.enum(['active', 'passive']).default('active'),
-  CODE_WATCH_CRON: z.string().default('*/45 * * * *'),
+  CODE_WATCH_CRON: z.string().default('*/15 * * * *'),
   CODE_WATCH_STARTUP_SCAN: boolSchema(true),
   CODE_WATCH_SOURCES: z.string().default(DEFAULT_CODE_WATCH_SOURCES),
   CODE_WATCH_HTTP_TIMEOUT_MS: integerSchema(10000, 1000),
   CODE_WATCH_LEASE_SECONDS: integerSchema(120, 30),
   CODE_WATCH_MAX_REQUESTS_PER_HOUR: integerSchema(12, 1),
+  CODE_WATCH_STALE_HOURS: integerSchema(72, 1),
   LOG_LEVEL: logLevelSchema,
   LOG_SUMMARY_PATH: optionalString,
   LOG_DETAIL_PATH: optionalString,

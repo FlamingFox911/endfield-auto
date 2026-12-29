@@ -48,7 +48,7 @@ After changing `.env` or profiles, recreate the container with the Compose comma
 - Check-ins run at 02:00 in `TZ` (default `Asia/Shanghai`). Startup catches up profiles without a recorded success for the current game day. Game days always use `Asia/Shanghai`.
 - Signing tokens refresh on startup and every six hours. Expired login sessions renew using the configured account token, with bounded retries.
 - Optional Discord and Telegram commands: `/checkin`, `/status`, plus `/codes` and `/codescheck` when code watch is enabled. Scheduled/startup runs send notifications; manual check-ins reply to the command.
-- Redeem-code watch is off by default. Enable it to scan configured sources and announce newly discovered codes.
+- Redeem-code watch is off by default. Set `CODE_WATCH_ENABLED=true` to check Gachafeed RSS every 15 minutes and Endfield Tools, Game8, and Pocket Tactics every 45 minutes. Use `/codes` to see active, unverified, and expired codes. [See polling and upgrade details](docs/configuration.md#redeem-code-watch).
 
 See [configuration and troubleshooting](docs/configuration.md) for schedules, integrations, login recovery, and all environment settings. Defaults are also listed in [.env.example](.env.example).
 
@@ -56,7 +56,7 @@ See [configuration and troubleshooting](docs/configuration.md) for schedules, in
 
 Keep `DATA_PATH` (default `.data`) on persistent storage. It contains profiles, attendance state, tracked codes, and logs. Docker Compose mounts it automatically. Operational logs are in `.data/logs/summary.log` and `.data/logs/detail.log`.
 
-Run the authentication and recovery tests with `npm test`. Tests use synthetic credentials and mocked HTTP responses. Source code separates core services in `src/core`, external adapters in `src/integrations`, and application wiring in `src/app`.
+Run the authentication, recovery, and code watch tests with `npm test`. Tests use synthetic credentials and mocked HTTP responses. Source code separates core services in `src/core`, external adapters in `src/integrations`, and application wiring in `src/app`.
 
 No password is required. Account tokens and derived credentials are sensitive: keep `.env`, profiles, logs, and browser captures private and out of Git. Account tokens can expire or be revoked; [reconnect](docs/configuration.md#login-recovery) when needed.
 

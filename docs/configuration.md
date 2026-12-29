@@ -100,16 +100,30 @@ If commands do not respond, start the bot, enable polling, and check the chat al
 | --- | --- | --- |
 | `CODE_WATCH_ENABLED` | `false` | Enable code tracking and commands. |
 | `CODE_WATCH_MODE` | `active` | `active` polls sources; `passive` serves stored data only. |
-| `CODE_WATCH_CRON` | `*/45 * * * *` | Scan schedule, subject to source throttling. |
+| `CODE_WATCH_CRON` | `*/15 * * * *` | Check which sources are due on each quarter hour. |
 | `CODE_WATCH_STARTUP_SCAN` | `true` | Scan at startup in active mode. |
-| `CODE_WATCH_SOURCES` | `game8,pocket_tactics` | Comma-separated source IDs. |
+| `CODE_WATCH_SOURCES` | `gachafeed,endfield_tools,game8,pocket_tactics` | Comma-separated source IDs. |
 | `CODE_WATCH_HTTP_TIMEOUT_MS` | `10000` | Request timeout; minimum `1000`. |
 | `CODE_WATCH_LEASE_SECONDS` | `120` | Polling lease duration; minimum `30`. |
 | `CODE_WATCH_MAX_REQUESTS_PER_HOUR` | `12` | Per-source request budget; minimum `1`. |
+| `CODE_WATCH_STALE_HOURS` | `72` | Hours before a source without a successful check stops confirming active codes. Minimum `1`. |
 
-Code watch polls Game8 and Pocket Tactics by default. Destructoid may return HTTP 403 to automated requests. To opt in, add `destructoid` to `CODE_WATCH_SOURCES`. If your existing `.env` lists Destructoid, remove it or delete the setting to use the defaults.
+If upgrading, remove old `CODE_WATCH_CRON` and `CODE_WATCH_SOURCES` overrides or update both to the values above. Restart the process or recreate the container. The first active scan removes the false `ATTENTION` entry and preserves previous notification times. Sources refresh as their intervals allow.
 
-Polling uses source intervals, conditional requests, and backoff. Notifications are deduplicated and require an official/curated source or confirmation across sources.
+| Source | Minimum interval | What it provides |
+| --- | --- | --- |
+| [Gachafeed](https://gachafeed.moe/endfield/codes.xml) (`gachafeed`) | 15 minutes | Endfield RSS identifiers and publication times. |
+| [Endfield Tools](https://endfieldtools.dev/codes/) (`endfield_tools`) | 45 minutes | Open and expired listings, rewards and deadlines when available. |
+| [Game8](https://game8.co/games/Arknights-Endfield/archives/571509) (`game8`) | 45 minutes | Copy fields in redemption tables and separate expiration records. |
+| [Pocket Tactics](https://www.pockettactics.com/arknights-endfield/codes) (`pocket_tactics`) | 45 minutes | Active code list. |
+
+Destructoid (`destructoid`) remains opt-in because it can return HTTP 403. Manual and scheduled scans share the same intervals, conditional requests, four-request hourly cap per source, and failure backoff. A lower configured budget takes precedence.
+
+`/codes` shows up to ten previously announced codes, with active entries first and newer discoveries first within each group. The optional source filter selects codes seen by that source. Status considers evidence across sources.
+
+- **Active** means a recently checked official or curated source lists the code, or two sources confirm it. Only active codes trigger a discovery alert, once per code. Redeem in the game to confirm eligibility.
+- **Expired** means a source explicitly archived the code or its deadline passed. This takes priority over stale active listings. Matching Asia and Americas/Europe times give a single cutoff. For date-only deadlines the watcher waits until the day ends on the last server (UTC−5). Update-based notes are shown as text.
+- **Unverified** means the code lacks current confirmation. A missing entry alone does not prove expiration. An unchanged HTTP response renews the freshness of the previous successful listing.
 
 Run one active instance when sharing data across instances; keep others passive. If scans are idle, check mode, lease ownership, and throttling in the detail log. If no updates appear, check source connectivity and configured source IDs.
 

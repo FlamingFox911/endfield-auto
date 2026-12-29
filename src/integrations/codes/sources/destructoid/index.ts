@@ -1,4 +1,3 @@
-import type { CodeCandidate } from '../../../../core/codes/types.js'
 import { createCodeSourceAdapter } from '../shared/adapter.js'
 import {
   buildCodeCandidatesFromSet,
@@ -9,7 +8,7 @@ import {
   type SourceMetadata,
 } from '../shared/helpers.js'
 
-function parseDestructoidCandidates(text: string, source: SourceMetadata): CodeCandidate[] {
+function parseDestructoidCandidates(text: string, source: SourceMetadata) {
   const publishedAt = parseIsoDateOrUndefined(
     /updated:\s*([A-Za-z]+\s+\d{1,2},\s+\d{4})/i.exec(text)?.[1],
   )
@@ -36,7 +35,7 @@ function parseDestructoidCandidates(text: string, source: SourceMetadata): CodeC
     codes.add(token)
   }
 
-  return buildCodeCandidatesFromSet(codes, source, publishedAt)
+  return { candidates: buildCodeCandidatesFromSet(codes, source, publishedAt) }
 }
 
 export const destructoidSource = createCodeSourceAdapter({

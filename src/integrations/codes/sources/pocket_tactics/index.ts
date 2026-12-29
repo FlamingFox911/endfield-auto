@@ -1,51 +1,24 @@
-import type { CodeCandidate } from '../../../../core/codes/types.js'
+import { DomUtils, parseDocument } from 'htmlparser2'
+import { all, first, textOf } from '../shared/html.js'
 import { createCodeSourceAdapter } from '../shared/adapter.js'
-import {
-  buildCodeCandidatesFromSet,
-  looksLikeCode,
-  normalizeCode,
-  parseIsoDateOrUndefined,
-  stripHtmlWithLineBreaks,
-  type SourceMetadata,
-} from '../shared/helpers.js'
+import { buildCodeCandidatesFromSet, codeToken, parseIsoDateOrUndefined, type SourceMetadata } from '../shared/helpers.js'
 
-function parsePocketTacticsCandidates(text: string, source: SourceMetadata): CodeCandidate[] {
+function parsePocketTacticsCandidates(text: string, source: SourceMetadata) {
+  const doc = parseDocument(text)
   const publishedAt = parseIsoDateOrUndefined(
     /updated:\s*([A-Za-z]+\s+\d{1,2},\s+\d{4})/i.exec(text)?.[1],
   )
-
-  const lines = stripHtmlWithLineBreaks(text)
-  const startPattern = /here are the new arknights\s*:?\s*endfield codes/i
-  const endPattern = /if you(?:'|\u2019)re wondering which/i
-  const start = lines.search(startPattern)
-  const end = lines.search(endPattern)
-  const scoped = start >= 0
-    ? lines.slice(start, end > start ? end : undefined)
-    : lines
-
+  const heading = all(doc, 'p, h2, h3').find(el =>
+    /^(?:here are the )?(?:new|active) arknights\s*:?\s*endfield codes\b/i.test(textOf(el)),
+  )
+  const list = heading && DomUtils.nextElementSibling(heading)
+  if (list?.name !== 'ul') throw new Error('Pocket Tactics active code section missing')
   const codes = new Set<string>()
-
-  const htmlListPattern = /<li>\s*<strong>\s*([A-Z0-9_-]{6,24})\s*<\/strong>\s*-/gi
-  let match: RegExpExecArray | null = null
-  while (true) {
-    match = htmlListPattern.exec(text)
-    if (!match) break
-    const token = normalizeCode(match[1] ?? '')
-    if (!looksLikeCode(token, true)) continue
-    codes.add(token)
+  for (const item of all(list, ':scope > li')) {
+    const token = codeToken(textOf(first(item, ':scope > strong, :scope > b')))
+    if (token && !/\bexpired\b/i.test(textOf(item))) codes.add(token)
   }
-
-  const upperScoped = scoped.toUpperCase()
-  const textListPattern = /\b([A-Z0-9_-]{6,24})\b\s*-\s*\d|\b([A-Z0-9_-]{6,24})\b\s*-\s*T-CREDS\b/g
-  while (true) {
-    match = textListPattern.exec(upperScoped)
-    if (!match) break
-    const token = normalizeCode(match[1] ?? match[2] ?? '')
-    if (!looksLikeCode(token, true)) continue
-    codes.add(token)
-  }
-
-  return buildCodeCandidatesFromSet(codes, source, publishedAt)
+  return { candidates: buildCodeCandidatesFromSet(codes, source, publishedAt) }
 }
 
 export const pocketTacticsSource = createCodeSourceAdapter({

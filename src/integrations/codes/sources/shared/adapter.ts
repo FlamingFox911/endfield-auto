@@ -21,14 +21,15 @@ interface TextFetchResult {
 }
 
 export interface SourceDefinition extends SourceMetadata {
+  accept?: string
   minIntervalMs: number
   maxRequestsPerHour: number
   extractor: SourceExtractor
 }
 
-async function fetchText(url: string, context: SourceFetchContext): Promise<TextFetchResult> {
+async function fetchText(source: SourceDefinition, context: SourceFetchContext): Promise<TextFetchResult> {
   const headers: Record<string, string> = {
-    accept: TEXT_ACCEPT,
+    accept: source.accept ?? TEXT_ACCEPT,
     'user-agent': DEFAULT_USER_AGENT,
   }
   if (context.state.lastEtag) {
@@ -38,27 +39,14 @@ async function fetchText(url: string, context: SourceFetchContext): Promise<Text
     headers['if-modified-since'] = context.state.lastModified
   }
 
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), context.timeoutMs)
-
-  let response: Response
-  try {
-    response = await fetch(url, {
-      method: 'GET',
-      headers,
-      signal: controller.signal,
-    })
-  }
-  finally {
-    clearTimeout(timeout)
-  }
+  const response = await fetch(source.url, { headers, signal: AbortSignal.timeout(context.timeoutMs) })
 
   const etag = response.headers.get('etag') ?? undefined
   const lastModified = response.headers.get('last-modified') ?? undefined
 
   if (response.status === 304) {
     return {
-      fetchedUrl: response.url || url,
+      fetchedUrl: response.url || source.url,
       httpStatus: response.status,
       notModified: true,
       etag: etag ?? context.state.lastEtag,
@@ -67,18 +55,18 @@ async function fetchText(url: string, context: SourceFetchContext): Promise<Text
     }
   }
 
-  const text = await response.text()
-  const contentHash = createHash('sha256').update(text).digest('hex')
-
   if (!response.ok) {
-    const preview = text.length > 180 ? `${text.slice(0, 180)}...` : text
-    throw new Error(`HTTP ${response.status}: ${preview}`)
+    await response.body?.cancel()
+    throw new Error(`HTTP ${response.status}`)
   }
 
+  const text = await response.text()
+  if (!text.trim()) throw new Error('Empty code source response')
+  const contentHash = createHash('sha256').update(text).digest('hex')
   const unchangedByHash = Boolean(context.state.lastContentHash && context.state.lastContentHash === contentHash)
 
   return {
-    fetchedUrl: response.url || url,
+    fetchedUrl: response.url || source.url,
     httpStatus: response.status,
     notModified: unchangedByHash,
     etag,
@@ -95,9 +83,9 @@ async function runSourceFetch(source: SourceDefinition, context: SourceFetchCont
     timeoutMs: context.timeoutMs,
   })
 
-  const fetched = await fetchText(source.url, context)
-  const candidates = fetched.notModified || !fetched.text
-    ? []
+  const fetched = await fetchText(source, context)
+  const { candidates, expiredCodes } = fetched.notModified || !fetched.text
+    ? { candidates: [] }
     : source.extractor(fetched.text, source)
 
   logger.debug('Code source fetch response', {
@@ -115,6 +103,7 @@ async function runSourceFetch(source: SourceDefinition, context: SourceFetchCont
     lastModified: fetched.lastModified,
     contentHash: fetched.contentHash,
     candidates,
+    expiredCodes,
   }
 }
 

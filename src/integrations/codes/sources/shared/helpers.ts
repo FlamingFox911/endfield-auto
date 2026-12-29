@@ -28,6 +28,7 @@ const NON_CODE_TOKENS = new Set([
   'NOVEMBER',
   'DECEMBER',
   'RELATED',
+  'ATTENTION',
   'FEATURE',
   'REWARD',
   'CHARACTERS',
@@ -48,7 +49,17 @@ export interface SourceMetadata {
   tier: CodeSourceTier
 }
 
-export type SourceExtractor = (text: string, source: SourceMetadata) => CodeCandidate[]
+export interface CodeSnapshot {
+  candidates: CodeCandidate[]
+  expiredCodes?: string[]
+}
+
+export type SourceExtractor = (text: string, source: SourceMetadata) => CodeSnapshot
+
+export function codeToken(raw?: string): string | undefined {
+  const token = raw?.trim().toUpperCase()
+  return token && /^[A-Z0-9_-]{6,24}$/.test(token) && looksLikeCode(token, true) ? token : undefined
+}
 
 export function decodeEntities(input: string): string {
   return input

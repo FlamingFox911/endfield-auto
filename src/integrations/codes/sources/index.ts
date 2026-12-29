@@ -1,9 +1,13 @@
 import type { CodeSourceAdapter } from '../../../core/codes/types.js'
 import { destructoidSource } from './destructoid/index.js'
+import { gachafeedSource } from './gachafeed/index.js'
+import { endfieldToolsSource } from './endfield_tools/index.js'
 import { game8Source } from './game8/index.js'
 import { pocketTacticsSource } from './pocket_tactics/index.js'
 
 const ALL_CODE_SOURCES: CodeSourceAdapter[] = [
+  gachafeedSource,
+  endfieldToolsSource,
   game8Source,
   destructoidSource,
   pocketTacticsSource,

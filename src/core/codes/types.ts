@@ -4,7 +4,14 @@ export type CodeWatchRunReason = 'startup' | 'scheduled' | 'manual'
 
 export type CodeSourceTier = 'official' | 'curated' | 'community'
 
-export interface CodeCandidate {
+export interface CodeDetails {
+  expiresAt?: string
+  expiresOn?: string
+  expiryNote?: string
+  rewards?: string
+}
+
+export interface CodeCandidate extends CodeDetails {
   code: string
   sourceId: string
   sourceName: string
@@ -15,7 +22,8 @@ export interface CodeCandidate {
   context?: string
 }
 
-export interface TrackedCodeSource {
+export interface TrackedCodeSource extends CodeDetails {
+  listed?: boolean
   sourceId: string
   sourceName: string
   sourceUrl: string
@@ -36,6 +44,7 @@ export interface TrackedCode {
 }
 
 export interface CodeSourceState {
+  expiredCodes?: string[]
   lastCheckedAt?: string
   lastSuccessAt?: string
   lastEtag?: string
@@ -61,6 +70,7 @@ export interface SourceFetchContext {
 }
 
 export interface SourceFetchResult {
+  expiredCodes?: string[]
   fetchedUrl?: string
   httpStatus?: number
   notModified?: boolean
@@ -69,6 +79,8 @@ export interface SourceFetchResult {
   contentHash?: string
   candidates: CodeCandidate[]
 }
+
+export type ListedCode = TrackedCode & { status: 'Active' | 'Expired' | 'Unverified' }
 
 export interface CodeSourceAdapter {
   id: string

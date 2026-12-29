@@ -7,6 +7,11 @@ import { logger } from '../../utils/logger.js'
 const sourceTierSchema = z.enum(['official', 'curated', 'community'])
 
 const trackedCodeSourceSchema = z.object({
+  listed: z.boolean().optional(),
+  expiresAt: z.string().optional(),
+  expiresOn: z.string().optional(),
+  expiryNote: z.string().optional(),
+  rewards: z.string().optional(),
   sourceId: z.string().min(1),
   sourceName: z.string().min(1),
   sourceUrl: z.string().min(1),
@@ -27,6 +32,7 @@ const trackedCodeSchema = z.object({
 })
 
 const sourceStateSchema = z.object({
+  expiredCodes: z.array(z.string()).optional(),
   lastCheckedAt: z.string().optional(),
   lastSuccessAt: z.string().optional(),
   lastEtag: z.string().optional(),
@@ -54,7 +60,7 @@ const lockSchema = z.object({
 
 function defaultState(): CodeWatchState {
   return {
-    version: 1,
+    version: 2,
     sourceState: {},
     codes: {},
   }
@@ -92,7 +98,7 @@ export class CodeStore {
     try {
       await fs.mkdir(this.dataPath, { recursive: true })
       const nextState = codeWatchStateSchema.parse({
-        version: 1,
+        version: state.version,
         sourceState: state.sourceState ?? {},
         codes: state.codes ?? {},
       })
