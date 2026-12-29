@@ -50,6 +50,8 @@ const envSchema = z.object({
   PROFILE_PATH: optionalString,
   CRON_SCHEDULE: z.string().default('0 2 * * *'),
   TOKEN_REFRESH_CRON: z.string().default('0 */6 * * *'),
+  ENDFIELD_OAUTH_APP_CODE: z.string().min(1).default('6eb76d4e13aa36e6'),
+  ENDFIELD_AUTH_TIMEOUT_MS: integerSchema(15000, 1000),
   CODE_WATCH_ENABLED: boolSchema(false),
   CODE_WATCH_MODE: z.enum(['active', 'passive']).default('active'),
   CODE_WATCH_CRON: z.string().default('*/45 * * * *'),

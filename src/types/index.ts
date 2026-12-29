@@ -8,6 +8,7 @@ export interface EndfieldProfile {
   signToken?: string
   signSecret?: string
   deviceId?: string
+  accountToken?: string
 }
 
 export interface ProfilesFile {
@@ -20,6 +21,8 @@ export interface AttendanceResult {
   message: string
   rewards?: AttendanceReward[]
   status?: AttendanceStatus
+  httpStatus?: number
+  apiCode?: number
 }
 
 export interface AttendanceCalendarItem {
@@ -63,6 +66,8 @@ export interface AttendanceStatus {
   totalCount?: number
   missingCount?: number
   todayRewards?: AttendanceReward[]
+  httpStatus?: number
+  apiCode?: number
 }
 
 

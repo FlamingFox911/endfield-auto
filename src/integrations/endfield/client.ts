@@ -12,6 +12,7 @@ import { logger } from '../../utils/logger.js'
 import { buildSignHeaders } from './sign.js'
 import { buildHeaders, ATTENDANCE_URL } from './headers.js'
 import { getShanghaiDate, getShanghaiDateFromUnixSeconds } from '../../utils/time.js'
+import { getAuthRecoveryMode } from '../../core/auth/types.js'
 
 function rewardFromResourceInfo(info: AttendanceResourceInfo | undefined): AttendanceReward | null {
   if (!info) return null
@@ -110,7 +111,12 @@ export class EndfieldClient implements AttendanceClient {
         status: response.status,
         profileId: profile.id,
       })
-      return { ok: false, message: `HTTP ${response.status}` }
+      return {
+        ok: false,
+        message: `HTTP ${response.status}: ${payload?.message ?? 'Status request failed'}`,
+        httpStatus: response.status,
+        apiCode: payload?.code,
+      }
     }
 
     if (!payload) {
@@ -124,7 +130,7 @@ export class EndfieldClient implements AttendanceClient {
         code: payload.code,
         message: payload.message,
       })
-      return { ok: false, message: payload.message ?? 'Attendance status failed' }
+      return { ok: false, message: payload.message ?? 'Attendance status failed', httpStatus: response.status, apiCode: payload.code }
     }
 
     const calendar = payload.data?.calendar ?? []
@@ -150,6 +156,9 @@ export class EndfieldClient implements AttendanceClient {
 
   async attend(profile: EndfieldProfile): Promise<AttendanceResult> {
     const status = await this.fetchStatus(profile)
+    if (getAuthRecoveryMode(status)) {
+      return { ok: false, message: status.message, httpStatus: status.httpStatus, apiCode: status.apiCode, status }
+    }
     if (status.ok && status.hasToday === true) {
       return {
         ok: false,
@@ -211,6 +220,8 @@ export class EndfieldClient implements AttendanceClient {
       return {
         ok: false,
         message: `HTTP ${response.status}: ${payload?.msg ?? payload?.message ?? 'Request failed'}`,
+        httpStatus: response.status,
+        apiCode: typeof payload?.code === 'number' ? payload.code : undefined,
         status,
       }
     }
@@ -261,6 +272,8 @@ export class EndfieldClient implements AttendanceClient {
       ok: false,
       already,
       message: msg,
+      httpStatus: response.status,
+      apiCode: typeof code === 'number' ? code : undefined,
       status: nextStatus,
     }
   }

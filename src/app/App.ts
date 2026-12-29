@@ -1,5 +1,6 @@
 import { loadConfig } from '../config/index.js'
 import { AttendanceService } from '../core/attendance/service.js'
+import type { AttendanceClient } from '../core/attendance/types.js'
 import { AuthService } from '../core/auth/service.js'
 import { SchedulerService } from '../core/scheduler/service.js'
 import { ProfileRepository } from '../core/profiles/repository.js'
@@ -58,11 +59,18 @@ export class App {
     const state = await stateStore.load()
     const endfieldClient = new EndfieldClient()
     const authService = new AuthService({
-      authClient: new EndfieldAuthClient(),
+      authClient: new EndfieldAuthClient({
+        appCode: config.ENDFIELD_OAUTH_APP_CODE,
+        timeoutMs: config.ENDFIELD_AUTH_TIMEOUT_MS,
+      }),
       profileRepository,
       profilesFile,
       formatProfileLabel: profileRepository.formatLabel.bind(profileRepository),
     })
+    const attendanceClient: AttendanceClient = {
+      attend: profile => authService.withRecovery(profile, () => endfieldClient.attend(profile)),
+      fetchStatus: profile => authService.withRecovery(profile, () => endfieldClient.fetchStatus(profile)),
+    }
     let attendanceService: AttendanceService | null = null
     let codeWatchService: CodeWatchService | null = null
     const resolvedCodeSources = config.CODE_WATCH_ENABLED
@@ -100,7 +108,7 @@ export class App {
         for (const profile of profiles) {
           index += 1
           const label = profileRepository.formatLabel(profile, index)
-          const status = await endfieldClient.fetchStatus(profile)
+          const status = await attendanceClient.fetchStatus(profile)
           embeds.push(buildStatusEmbed(label, status))
         }
         if (embeds.length === 0) {
@@ -201,14 +209,11 @@ export class App {
     }
 
     attendanceService = new AttendanceService({
-      client: endfieldClient,
+      client: attendanceClient,
       profiles,
       state,
       stateStore,
       formatProfileLabel: profileRepository.formatLabel.bind(profileRepository),
-      refreshTokenForProfile: async (profile) => {
-        await authService.refreshIfPossible([profile])
-      },
       buildRunEmbed,
       notifier,
     })
